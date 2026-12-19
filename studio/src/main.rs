@@ -1,17 +1,20 @@
-//! agent-studio: a local web app to define an agent in a form and run it
-//! in the cluster. It talks to the Kubernetes API with your kubeconfig and
-//! only listens on 127.0.0.1.
+//! agent-studio: a web app to define an agent in a form and run it in the
+//! cluster. It runs in the cluster (deploy/studio.yaml, at
+//! http://localhost:32002) with its service account, or locally with your
+//! kubeconfig, listening on 127.0.0.1 only.
 //!
 //! ```text
 //! cargo run -p agent-studio        # http://127.0.0.1:8090
 //! ```
+//!
+//! It has no sign-in: anyone who can reach it can create and delete agents.
 //!
 //! For an agent it writes, with server-side apply (field manager
 //! `agent-studio`), one ConfigMap per skill written in the studio
 //! (`<agent>-skill-<skill>`), a ConfigMap `<agent>-knowledge` for uploaded
 //! documents, and the `Agent`. The operator does the rest.
 //!
-//! Settings: `STUDIO_CONTEXT` (kubeconfig context, default `kind-agents`),
+//! Settings: `STUDIO_CONTEXT` (kubeconfig context outside a pod, default `kind-agents`),
 //! `STUDIO_NAMESPACE` (default `agents`), `STUDIO_ADDR` (default
 //! `127.0.0.1:8090`), `CONSOLE_URL` (default `http://localhost:32000`).
 
@@ -383,9 +386,16 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let env = |name: &str, default: &str| std::env::var(name).unwrap_or_else(|_| default.to_owned());
-    let context = env("STUDIO_CONTEXT", "kind-agents");
-    let kubeconfig = KubeConfigOptions { context: Some(context.clone()), ..Default::default() };
-    let config = kube::Config::from_kubeconfig(&kubeconfig).await?;
+    // In a pod: the pod's service account. Elsewhere: a named kubeconfig
+    // context, never whatever context happens to be current.
+    let (context, config) = if std::env::var_os("KUBERNETES_SERVICE_HOST").is_some() {
+        ("in-cluster".to_owned(), kube::Config::incluster()?)
+    } else {
+        let context = env("STUDIO_CONTEXT", "kind-agents");
+        let kubeconfig = KubeConfigOptions { context: Some(context.clone()), ..Default::default() };
+        let config = kube::Config::from_kubeconfig(&kubeconfig).await?;
+        (context, config)
+    };
     let state = Arc::new(AppState {
         client: Client::try_from(config)?,
         namespace: env("STUDIO_NAMESPACE", "agents"),

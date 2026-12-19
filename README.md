@@ -1,6 +1,6 @@
 # agent-operator
 
-Run AI agents on Kubernetes by writing YAML. An `Agent` resource becomes a running agent: a Rust operator builds it from one generic agent image, an in-cluster [agentgateway](https://agentgateway.dev) holds the model keys and the MCP tools, and one console lists every agent the moment it exists. **Agent Studio**, a small local app, does the same from a form.
+Run AI agents on Kubernetes by writing YAML. An `Agent` resource becomes a running agent: a Rust operator builds it from one generic agent image, an in-cluster [agentgateway](https://agentgateway.dev) holds the model keys and the MCP tools, and one console lists every agent the moment it exists. **Agent Studio**, a small web app in the cluster, does the same from a form.
 
 ![Architecture: the browser talks to the console, the console to the agents, the agents only to agentgateway (models and MCP tools) and Postgres; the operator watches the Kubernetes API and creates each agent](docs/images/architecture.svg)
 
@@ -9,7 +9,7 @@ Run AI agents on Kubernetes by writing YAML. An `Agent` resource becomes a runni
 | `agent-runtime` | One "deep agent" binary in Rust ([rig](https://github.com/0xPlaygrounds/rig) 0.46): planning, a scratch filesystem, BM25 search over documents, skills, subagents and MCP tools, all switched on or off per agent |
 | `agent-operator` | A [kube-rs](https://kube.rs) controller: each `Agent` becomes a ConfigMap, a Deployment and a Service; status says when it is ready, or why not |
 | `agent-console` | One web UI for every agent; it watches the `Agent` resources and proxies each agent's API, so agents stay cluster-internal |
-| `agent-studio` | A local form to define, deploy, edit and delete agents |
+| `agent-studio` | A form to define, deploy, edit and delete agents |
 | agentgateway | Models and MCP servers declared once, shared by all agents; it holds the keys |
 | Postgres | Chat sessions, a schema per agent, so chats survive restarts and agents can scale |
 
@@ -34,8 +34,7 @@ kind/cluster.sh up                      # a kind cluster `agents`: 1 control pla
 deploy/deploy.sh                        # build the images, load them into kind, deploy the platform
 kubectl apply -f deploy/samples/        # quokka, trip-planner, pirate, learn, helpdesk, analyst
 open http://localhost:32000             # the console
-
-cargo run -p agent-studio               # Agent Studio on http://127.0.0.1:8090
+open http://localhost:32002             # Agent Studio
 ```
 
 You need Docker, kind, kubectl and helm (`kind/cluster.sh install` gets the last three), Rust, Python 3 with PyYAML, openssl, and a standalone agentgateway config with your Azure models (`~/.config/agentgateway/config.yaml`, or set `AGENTGATEWAY_CONFIG`). `deploy.sh` copies those models and keys into the cluster; see [Models](#models).
@@ -62,7 +61,7 @@ kubectl -n agents get agents          # NAME  MODEL  READY  AGE
 
 Add MCP tools, skills, a knowledge base, subagents or replicas as you need them: see [An agent is a resource](#an-agent-is-a-resource) and the [agent.yaml](#agentyaml) fields.
 
-**2. Use Agent Studio.** `cargo run -p agent-studio`, then [the form](#agent-studio-a-form-instead-of-yaml).
+**2. Use Agent Studio.** Open http://localhost:32002 and fill in [the form](#agent-studio-a-form-instead-of-yaml).
 
 **3. Start from a folder.** Develop an agent locally as a folder ([below](#without-kubernetes)), then send it to the cluster:
 
@@ -389,7 +388,7 @@ Each skill becomes a ConfigMap `<agent>-skill-<skill>`, `knowledge/*.md` becomes
 
 ### Agent Studio: a form instead of YAML
 
-A small local web app to define an agent and run it in the cluster:
+A small web app to define an agent and run it in the cluster. `deploy.sh` runs it in the cluster (`deploy/studio.yaml`), at http://localhost:32002. You can also run it locally:
 
 ```sh
 cargo run -p agent-studio          # http://127.0.0.1:8090
@@ -401,7 +400,7 @@ cargo run -p agent-studio          # http://127.0.0.1:8090
 - **Edit** any agent from the list on the left. Fields the form does not show, such as subagents, are kept. Skills you remove also lose their ConfigMap.
 - **Delete** removes the Agent (the operator's objects go with it) and the studio's ConfigMaps for it.
 
-It uses your kubeconfig and only listens on 127.0.0.1. Settings: `STUDIO_CONTEXT` (default `kind-agents`, shown in the header), `STUDIO_NAMESPACE` (`agents`), `STUDIO_ADDR` (`127.0.0.1:8090`), `CONSOLE_URL` (`http://localhost:32000`).
+In the cluster it uses its own service account, allowed to write Agents and ConfigMaps in `agents` only. It has **no sign-in**: anyone who can reach port 32002 can create and delete agents, which is fine while the cluster is your own machine. Run locally, it uses your kubeconfig and only listens on 127.0.0.1. Settings: `STUDIO_CONTEXT` (outside a pod; default `kind-agents`, shown in the header), `STUDIO_NAMESPACE` (`agents`), `STUDIO_ADDR` (`127.0.0.1:8090`), `CONSOLE_URL` (`http://localhost:32000`).
 
 ### What the operator does
 
@@ -469,7 +468,7 @@ The user's identity also reaches the tools. The console passes the user's token 
 - `console/src/main.rs`: the console: health checks, change events and the streaming proxy; `registry.rs`: static or Kubernetes discovery.
 - `spec/src/lib.rs`: the agent.yaml types, shared by the runtime and the operator.
 - `operator/src/crd.rs`: the `Agent` resource; `reconcile.rs`: what an Agent becomes; `render.rs`: folder to resource.
-- `studio/`: Agent Studio, the local form-to-cluster app (`main.rs` and its one page, `index.html`).
+- `studio/`: Agent Studio, the form-to-cluster app (`main.rs` and its one page, `index.html`).
 - `kind/`: the local cluster; `deploy/`: the CRD, platform manifests, `deploy.sh` and the rendered `samples/`.
 - `ui/index.html`: the one UI, in agent or console mode.
 - `mcp-server/`: the sample MCP server, copied unchanged from rust-agents.

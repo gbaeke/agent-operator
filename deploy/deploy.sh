@@ -18,7 +18,7 @@ CLUSTER="${KIND_CLUSTER:-agents}"
 ROOT="$(dirname "$(realpath "$0")")/.."
 DEPLOY="$ROOT/deploy"
 TAG=dev
-IMAGES=(agent-runtime agent-runtime-python agent-operator agent-console mcp-server)
+IMAGES=(agent-runtime agent-runtime-python agent-operator agent-console agent-studio mcp-server)
 k() { kubectl --context "kind-$CLUSTER" "$@"; }
 
 build() {
@@ -55,14 +55,14 @@ apply() {
   k wait --for=condition=Established crd/agents.agents.baeke.info --timeout=60s >/dev/null
   secrets
   k apply -f "$DEPLOY/postgres.yaml" -f "$DEPLOY/gateway/gateway.yaml" -f "$DEPLOY/mcp-server.yaml" \
-    -f "$DEPLOY/network-policies.yaml" -f "$DEPLOY/operator.yaml" -f "$DEPLOY/console.yaml"
+    -f "$DEPLOY/network-policies.yaml" -f "$DEPLOY/operator.yaml" -f "$DEPLOY/console.yaml" -f "$DEPLOY/studio.yaml"
   models
 }
 
 restart() {
   # Same :dev tag after a rebuild, so roll the pods to pick up the new images.
   k -n agent-system rollout restart deploy/agent-operator
-  k -n agents rollout restart deploy/agent-console deploy/mcp-server
+  k -n agents rollout restart deploy/agent-console deploy/agent-studio deploy/mcp-server
 }
 
 wait_ready() {
@@ -70,16 +70,18 @@ wait_ready() {
   k -n agents rollout status deploy/agentgateway --timeout=120s
   k -n agent-system rollout status deploy/agent-operator --timeout=120s
   k -n agents rollout status deploy/agent-console --timeout=120s
+  k -n agents rollout status deploy/agent-studio --timeout=120s
   k -n agents rollout status deploy/mcp-server --timeout=120s
   echo
   echo "console: http://localhost:32000"
+  echo "studio:  http://localhost:32002"
   k -n agents get agentgatewaymodels
   k -n agents get agents
 }
 
 delete() {
   k delete --ignore-not-found agents --all --all-namespaces --wait=true
-  k delete --ignore-not-found -f "$DEPLOY/console.yaml" -f "$DEPLOY/operator.yaml" -f "$DEPLOY/mcp-server.yaml" \
+  k delete --ignore-not-found -f "$DEPLOY/studio.yaml" -f "$DEPLOY/console.yaml" -f "$DEPLOY/operator.yaml" -f "$DEPLOY/mcp-server.yaml" \
     -f "$DEPLOY/network-policies.yaml" -f "$DEPLOY/gateway/gateway.yaml" -f "$DEPLOY/postgres.yaml"
   k -n agents delete --ignore-not-found agentgatewaymodels --all
   k -n agents delete --ignore-not-found secret gateway-model-keys postgres agent-sessions

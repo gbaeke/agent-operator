@@ -8,6 +8,7 @@
 #   docker build --target mcp-server -t mcp-server .
 #   docker build --target agent-console -t agent-console .
 #   docker build --target agent-operator -t agent-operator .
+#   docker build --target agent-studio -t agent-studio .
 #
 # agent-runtime holds no agent. Mount an agent folder at /agent, or bake one
 # in with a two-line Dockerfile (see agents/Dockerfile.example).
@@ -19,8 +20,8 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p agent-runtime -p agent-console -p agent-operator -p mcp-server \
- && mkdir /out && cp target/release/agent target/release/agent-console target/release/agent-operator target/release/mcp-server /out/
+    cargo build --release --locked -p agent-runtime -p agent-console -p agent-operator -p mcp-server -p agent-studio \
+ && mkdir /out && cp target/release/agent target/release/agent-console target/release/agent-operator target/release/mcp-server target/release/agent-studio /out/
 
 FROM gcr.io/distroless/static-debian12:nonroot AS mcp-server
 COPY --from=build /out/mcp-server /mcp-server
@@ -60,3 +61,9 @@ ENTRYPOINT ["/agent-console"]
 FROM gcr.io/distroless/static-debian12:nonroot AS agent-operator
 COPY --from=build /out/agent-operator /agent-operator
 ENTRYPOINT ["/agent-operator"]
+
+FROM gcr.io/distroless/static-debian12:nonroot AS agent-studio
+COPY --from=build /out/agent-studio /agent-studio
+ENV STUDIO_ADDR=0.0.0.0:8090
+EXPOSE 8090
+ENTRYPOINT ["/agent-studio"]

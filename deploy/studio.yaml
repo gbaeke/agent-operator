@@ -1,0 +1,94 @@
+# Agent Studio: a form to define, deploy, edit and delete agents, at
+# http://<host>:32002. It writes Agents and their skill and knowledge
+# ConfigMaps in the agents namespace; the operator does the rest.
+#
+# No sign-in: anyone who can reach port 32002 can create and delete agents.
+# Fine on a laptop; put it behind oauth2-proxy (like deploy/auth/console-patch.yaml)
+# before the cluster is reachable by others.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-studio
+  namespace: agents
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-studio
+  namespace: agents
+rules:
+  - apiGroups: [agents.baeke.info]
+    resources: [agents]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, patch, delete]
+  # What the form offers: the gateway's models and its MCP routes.
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaymodels]
+    verbs: [get, list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-studio
+  namespace: agents
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-studio
+subjects:
+  - kind: ServiceAccount
+    name: agent-studio
+    namespace: agents
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-studio
+  namespace: agents
+  labels: { app.kubernetes.io/name: agent-studio }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent-studio }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: agent-studio }
+    spec:
+      serviceAccountName: agent-studio
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: studio
+          image: agent-studio:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: STUDIO_NAMESPACE, value: agents }
+            # Opened by the browser, so the console's address as seen from the host.
+            - { name: CONSOLE_URL, value: "http://localhost:32000" }
+          ports: [{ name: http, containerPort: 8090 }]
+          readinessProbe: { httpGet: { path: /api/info, port: 8090 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /api/info, port: 8090 }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-studio
+  namespace: agents
+spec:
+  type: NodePort
+  selector: { app.kubernetes.io/name: agent-studio }
+  ports:
+    - { name: http, port: 8090, targetPort: 8090, nodePort: 32002 }
